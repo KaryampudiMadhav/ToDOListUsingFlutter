@@ -1,6 +1,8 @@
 // ignore: file_names
 // ignore: file_names
 import 'package:flutter/material.dart';
+import 'package:hive/hive.dart';
+import 'package:single_codebase/data/data_base.dart';
 import 'package:single_codebase/utils/dialog_box.dart';
 import 'package:single_codebase/utils/todoutil.dart';
 
@@ -13,15 +15,36 @@ class ToDOHome extends StatefulWidget {
 
 class _ToDOHomeState extends State<ToDOHome> {
   final _controller = TextEditingController();
-  List todo = [
-    ["WakeUp", false],
-    ["Bath ", false],
-    ["Do Pooja", false],
-  ];
-  void checkBoxChanged(int index, bool? value) {
+  late Box _myBox;
+  late TodoDatabase db;
+  bool isLoading = true; // track if data is loaded
+
+  @override
+  void initState() {
+    super.initState();
+    _myBox = Hive.box("rams-box");
+    db = TodoDatabase();
+
+    // Load data safely
+    if (_myBox.get("TODO") == null) {
+      db.createInitialData();
+    } else {
+      db.loadData();
+    }
+
+    // After loading data, update the UI
     setState(() {
-      todo[index][1] = !todo[index][1];
+      isLoading = false;
     });
+  }
+
+  void checkBoxChanged(int index, bool? value) {
+    if (index < db.todo.length) {
+      setState(() {
+        db.todo[index][1] = !db.todo[index][1];
+      });
+      db.updateDataBase();
+    }
   }
 
   void createNewTask() {
@@ -31,10 +54,13 @@ class _ToDOHomeState extends State<ToDOHome> {
         return DialogBox(
           controller: _controller,
           onSave: () {
-            setState(() {
-              todo.add([_controller.text, false]);
-              _controller.clear();
-            });
+            if (_controller.text.isNotEmpty) {
+              setState(() {
+                db.todo.add([_controller.text, false]);
+                _controller.clear();
+              });
+              db.updateDataBase();
+            }
             Navigator.of(context).pop();
           },
           onCancel: () {
@@ -47,13 +73,23 @@ class _ToDOHomeState extends State<ToDOHome> {
   }
 
   void deleteContext(int index) {
-    setState(() {
-      todo.remove(todo[index]);
-    });
+    if (index < db.todo.length) {
+      setState(() {
+        db.todo.removeAt(index);
+      });
+      db.updateDataBase();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (isLoading) {
+      return Scaffold(
+        backgroundColor: Colors.yellow[200],
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+
     return Scaffold(
       backgroundColor: Colors.yellow[200],
       appBar: AppBar(title: Text("TODO"), elevation: 0),
@@ -61,17 +97,25 @@ class _ToDOHomeState extends State<ToDOHome> {
         onPressed: createNewTask,
         child: Icon(Icons.add),
       ),
-      body: ListView.builder(
-        itemCount: todo.length,
-        itemBuilder: (context, index) {
-          return ToDoTile(
-            taskName: todo[index][0],
-            taskCompleted: todo[index][1],
-            onChanged: (value) => checkBoxChanged(index, value),
-            onDelete: (context) => deleteContext(index),
-          );
-        },
-      ),
+      body: db.todo.isEmpty
+          ? Center(
+              child: Text(
+                "No tasks yet",
+                style: TextStyle(fontSize: 18, color: Colors.black54),
+              ),
+            )
+          : ListView.builder(
+              itemCount: db.todo.length,
+              itemBuilder: (context, index) {
+                final task = db.todo[index];
+                return ToDoTile(
+                  taskName: task[0],
+                  taskCompleted: task[1],
+                  onChanged: (value) => checkBoxChanged(index, value),
+                  onDelete: (context) => deleteContext(index),
+                );
+              },
+            ),
     );
   }
 }
